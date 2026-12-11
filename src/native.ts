@@ -1,4 +1,4 @@
-import { TFile, TFolder, type App, type TAbstractFile } from "obsidian";
+import { TFile, TFolder, type App, type Menu, type MenuItem, type TAbstractFile } from "obsidian";
 import {
   BranchError,
   homeOf,
@@ -12,6 +12,9 @@ export class ObsidianFiles implements FilePort {
     private app: App,
     private move: (file: TAbstractFile, to: string) => Promise<void>,
   ) {}
+  identity(path: string): TAbstractFile | undefined {
+    return this.app.vault.getAbstractFileByPath(path || "/") ?? undefined;
+  }
   get(path: string): Node | undefined {
     const file = this.app.vault.getAbstractFileByPath(path || "/");
     return file
@@ -40,8 +43,8 @@ export class ObsidianFiles implements FilePort {
   read(path: string): Promise<string> {
     return this.app.vault.read(this.file(path));
   }
-  async create(path: string, content: string): Promise<void> {
-    await this.app.vault.create(path, content);
+  create(path: string, content: string): Promise<TFile> {
+    return this.app.vault.create(path, content);
   }
   async mkdir(path: string): Promise<void> {
     await this.app.vault.createFolder(path);
@@ -52,14 +55,39 @@ export class ObsidianFiles implements FilePort {
     await this.move(file, to);
   }
   async trash(path: string): Promise<void> {
-    await this.app.fileManager.trashFile(this.file(path));
+    await this.moveToTrash(this.file(path));
+  }
+  private async moveToTrash(file: TAbstractFile): Promise<void> {
+    // Older hosts resolve with void. Since 1.15.1 an explicit false means failure.
+    const result: unknown = await this.app.fileManager.trashFile(file);
+    if (result === false) throw new BranchError("trashFailed", file.path);
   }
   async removeEmpty(path: string): Promise<void> {
     const folder = this.app.vault.getAbstractFileByPath(path);
     if (!(folder instanceof TFolder) || folder.children.length)
       throw new BranchError("changed", path);
-    await this.app.fileManager.trashFile(folder);
+    // Hidden files may exist on disk without appearing in TFolder.children.
+    const entries = await this.app.vault.adapter.list(path);
+    if (entries.files.length || entries.folders.length || this.identity(path) !== folder)
+      throw new BranchError("changed", path);
+    await this.moveToTrash(folder);
   }
+}
+
+/** The native explorer builds its folder creation group before firing file-menu. */
+export function folderNewNoteItem(menu: Menu): MenuItem | undefined {
+  type NativeItem = MenuItem & { section?: string; iconEl?: HTMLElement; titleEl?: HTMLElement };
+  const host = window as Window & { i18next?: { t?(key: string): string } };
+  const key = "plugins.file-explorer.menu-opt-new-note";
+  const title = host.i18next?.t?.(key);
+  if (!title || title === key) return;
+  const items = (menu as Menu & { items?: NativeItem[] }).items;
+  if (!Array.isArray(items)) return;
+  const matches = items.filter((item) =>
+    item.section === "action-primary" && item.titleEl?.textContent === title &&
+    item.iconEl?.querySelector(".lucide-edit"),
+  );
+  return matches.length === 1 ? matches[0] : undefined;
 }
 export interface ExplorerItem {
   file: TAbstractFile;

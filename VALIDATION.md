@@ -1,5 +1,27 @@
 # Validation
 
+## 0.2.0 release
+
+The runtime source matches the local review build tested below. The release updates version metadata to 0.2.0. The verified desktop environment was Windows Obsidian 1.15.1 with Quiet Tree 0.4.3.
+
+## Local review fixes — 2026-12-11
+
+Windows Obsidian 1.15.1 with Quiet Tree 0.4.3 in Obsidian Sandbox, using the local 0.1.4 trial manifest.
+
+- All 38 unit tests passed, along with type checking, lint, metadata and production bundle checks.
+- All 28 checks in `sandbox-check.js` and all 9 checks in `sandbox-issues.js` passed. The four new Sandbox cases cover replacing a confirmed home during the editor transition, undoing deletion followed by undoing a move, replacing a home between move-undo steps and safely retrying, and preserving unrelated menu callbacks.
+- The failure cases use temporary fixture files and inject replacements at specific asynchronous steps. The installed Sandbox assets matched the build by SHA-256.
+
+## Local UX trial — 2026-12-11
+
+The subsequent move-under trial adds five core tests (35 total) and two Sandbox menu-to-picker tests (24 in `sandbox-check.js`). They exercise moving an open note, promoting the destination, moving a branch with an attachment, and undoing the changes. The Sandbox also covers a hidden file added to the promoted folder before undo.
+
+Windows Obsidian 1.15.1, Quiet Tree 0.4.3 in row-drag mode, Obsidian Sandbox. The local trial build uses the 0.1.4 manifest.
+
+- Type checking, lint, 30 unit tests, metadata, production build and bundle checks passed.
+- `sandbox-check.js` passed all 22 checks. The real explorer menus created a child under the selected note or folder. The folder reused its existing New note item, including when its name collided with the default child name. The command palette deletion supported cancel, confirm, and undo. A simulated system-trash refusal retained the open note and its prior undo history.
+- `sandbox-issues.js` passed all 9 checks, including new-note title focus. The trial was exercised on desktop.
+
 ## 0.1.4 — issue-derived regression fixes
 
 Date: **2026-09-17**. Obsidian **1.13.7**, Windows, default theme; Quiet Tree **0.2.2**.

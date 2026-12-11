@@ -11,7 +11,7 @@
 
 ## Get started
 
-Start with a note called **Trip plan**. When you want a separate packing list, right-click it, choose **New child note**, and name the new note **Packing list**.
+Start with a note called **Trip plan**. When you want a separate packing list, right-click it, choose **New note**, and name the new note **Packing list**.
 
 Your file explorer now looks like this:
 
@@ -26,7 +26,9 @@ Already have a folder? Use the same menu to add a child. Click the folder to ope
 
 ## Features
 
-- **Let any note grow.** Choose **New child note** to turn a note into a parent page. Its original text stays with it.
+To move an existing **Packing list** under **Trip plan**, open **Packing list**, run **Move under another note…** in the command palette, and choose **Trip plan**.
+
+- **Let any note grow.** Choose **New note** to turn a note into a parent page. Its original text stays with it.
 - **Give folders a home.** A matching Markdown file becomes the folder's home automatically. If it is missing, **Start writing** creates it in the native editor.
 - **Keep the tree simple.** The home is shown as its folder, without a duplicate file entry. Only folders with other children need an expand arrow.
 - **Write where you already write.** Use Obsidian's normal Markdown editor, links and themes. Settings contain just one language selector.
@@ -46,7 +48,7 @@ Open **Settings → Community plugins → Browse** in Obsidian, search for **Bra
 
 </details>
 
-Use **Delete home note** to remove only the home; native **Delete** can remove the whole folder. Disable other folder-home plugins before enabling Branch Note.
+Open the folder’s note and use **Delete this note file, keep children…** in the command palette to remove that file; native **Delete** can remove the whole folder. Disable other folder-home plugins before enabling Branch Note.
 
 For file layout, renaming, undo and recovery, see the [usage guide](docs/guide.md). See [compatibility](COMPATIBILITY.md) for tested platforms and plugin interactions.
 

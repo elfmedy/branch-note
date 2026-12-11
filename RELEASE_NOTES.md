@@ -1,25 +1,21 @@
-Branch Note 0.1.4
-
 ## 中文
 
-- 修复新建子笔记后默认标题未选中的问题，现在可以直接输入名称，与 Obsidian 原生新建行为一致。
-- 当 Obsidian 内部目录点击或定位接口不可用时，保留首页文件条目和原生展开操作，避免首页被隐藏后无法访问。
+打开已有笔记，在命令面板选择 **移到笔记下…**，再选父笔记。例如，把已经写好的「行李清单」移到「旅行计划」下。移动父笔记时，子笔记和附件会一起移动。选择 **撤销上次页面操作** 可以一次还原。
 
-本次为修复更新，没有新增功能或设置。30 项单元测试、55 项桌面 Sandbox 检查及 15 项移动端模拟交互检查通过。移动端模拟不代表 iOS/Android 真机验证。
+- 右键 Markdown 笔记或目录，选择 **新建笔记** 即可在当前条目下创建笔记。尚无首页的目录打开后只显示标题和 **开始书写**。
+- 打开目录首页后，可在命令面板选择 **仅删除本篇笔记文件，保留子项…**。确认框会显示具体路径。文件列表里的原生删除仍可删除整个目录。
+- 删除或撤销期间遇到同路径替换文件会停止操作。撤销首页删除后可以继续撤销之前的移动。修复了回收站拒绝操作时的成功提示，并保留第三方目录菜单的原有命令。
 
-在 **设置 → 第三方插件 → 检查更新** 中更新。要求 Obsidian **1.13.7+**。
-
-[中文介绍](https://github.com/elfmedy/branch-note/blob/0.1.4/README.zh-CN.md) · [验证记录](https://github.com/elfmedy/branch-note/blob/0.1.4/VALIDATION.md)
+最低要求为 Obsidian **1.13.7**。38 项单元测试和 37 项 Windows 桌面 Sandbox 检查通过。桌面验证环境为 Obsidian 1.15.1 和 Quiet Tree 0.4.3。[中文使用指南](https://github.com/elfmedy/branch-note/blob/0.2.0/docs/guide.zh-CN.md)
 
 ## English
 
-- Select the default title after creating a child note, matching Obsidian's native new-note behavior so you can name it immediately.
-- Keep the home note visible and native folder expansion accessible when internal folder-click or reveal hooks are unavailable.
+Open an existing note, run **Move under another note…** in the command palette, and choose its parent. Moving a parent carries its child notes and attachments. **Undo last page action** restores the previous layout in one step.
 
-This is a bug-fix release with no new features or settings. Validation passed: 30 unit tests, 55 desktop Sandbox checks and 15 mobile-emulation interaction checks. Mobile emulation does not certify physical iOS/Android devices.
+- Choose **New note** on a Markdown note or folder to create a child. A folder without a home opens to its title and **Start writing**.
+- With a folder’s home note open, use **Delete this note file, keep children…** in the command palette. The confirmation shows the file path. The native explorer delete action can still remove the entire folder.
+- Deletion and move undo stop if another file replaces the expected note. Undoing home deletion preserves earlier move history. Failed trash operations are reported, and third-party folder menu callbacks are preserved.
 
-Update through **Settings → Community plugins → Check for updates**. Requires **Obsidian 1.13.7+**.
+Requires Obsidian **1.13.7+**. All 38 unit tests and 37 Windows desktop Sandbox checks passed. Desktop testing used Obsidian 1.15.1 and Quiet Tree 0.4.3. [Usage guide](https://github.com/elfmedy/branch-note/blob/0.2.0/docs/guide.md) · [Validation](https://github.com/elfmedy/branch-note/blob/0.2.0/VALIDATION.md)
 
-[Overview](https://github.com/elfmedy/branch-note/blob/0.1.4/README.md) · [Validation](https://github.com/elfmedy/branch-note/blob/0.1.4/VALIDATION.md)
-
-BRAT users can update `elfmedy/branch-note`. For manual installation, download `main.js`, `manifest.json` and `styles.css` into `.obsidian/plugins/branch-note/`.
+For manual installation, download all three release assets into `.obsidian/plugins/branch-note/`.

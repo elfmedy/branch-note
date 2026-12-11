@@ -66,6 +66,8 @@
         leaf.view.getViewType() === "branch-note-home",
         "Missing placeholder view",
       );
+      const body = leaf.view.contentEl.querySelector(".bn-home-body");
+      ok(body?.children.length === 2 && body.firstElementChild?.textContent === "Empty" && body.lastElementChild?.textContent === plugin.t("start"), "Expected only title and Start writing");
       ok(!file("Empty/Empty.md"), "Opening created a file");
       explorer.revealInFolder(file("Empty"));
       await wait();
@@ -76,10 +78,11 @@
         !arrow || getComputedStyle(arrow).visibility === "hidden",
         "Arrow visible",
       );
-      ok(
-        !!row.querySelector(".qt-handle"),
-        "Quiet Tree handle missing: " + row.outerHTML,
-      );
+      const quietTree = app.plugins.plugins["quiet-tree"];
+      if (quietTree.settings?.trigger === "row")
+        ok(row.classList.contains("qt-sortable"), "Quiet Tree row drag unavailable");
+      else
+        ok(row.querySelector(".qt-handle"), "Quiet Tree handle missing");
       ok(!row.querySelector(".bn-menu,.bn-icon"), "Unexpected decoration");
     });
     await test("Folder click opens page without toggling expansion", async () => {
@@ -148,65 +151,49 @@
       );
       ok(app.plugins.plugins["quiet-tree"], "Quiet Tree disabled");
     });
-    await test("Plugin commands occupy one separate menu group and preserve native items", async () => {
-      const menu = capture(file("Empty"));
-      ok(menu, "Menu not captured");
-      const items = menu.items.filter((i) => i.titleEl);
-      const newItems = items.filter(
-        (i) => i.titleEl.textContent === plugin.t("newChild"),
-      );
-      ok(newItems.length === 1, "Child command duplicated/missing");
-      ok(!newItems[0].submenu, "Child command nested");
-      const danger = items.filter(
-        (i) =>
-          i.section === "danger" && i.iconEl?.querySelector(".lucide-trash-2"),
-      );
-      ok(danger.length === 1, "Delete duplicated/missing");
-      ok(
-        danger[0].titleEl.textContent !== plugin.t("deleteHome"),
-        "Native Delete was replaced",
-      );
-      ok(newItems[0].section === "branch-note", "Missing own section");
-      const homeItem = items.find(
-        (i) => i.titleEl.textContent === plugin.t("deleteHome"),
-      );
-      ok(
-        homeItem?.section === "branch-note",
-        "Home deletion is outside plugin group",
-      );
-      for (const original of nativeItems)
-        ok(
-          original.item.callback === original.callback &&
-            original.item.titleEl.textContent === original.title,
-          "Native menu was modified",
-        );
-      const group = menu.items.filter((i) => i.section === "branch-note");
-      ok(
-        (
-          group[0].dom.closest(".menu-group") ?? group[0].dom
-        ).previousElementSibling?.classList.contains("menu-separator"),
-        "No leading menu separator",
-      );
-      ok(
-        !(group.at(-1).dom.closest(".menu-group") ?? group.at(-1).dom)
-          .nextElementSibling ||
-          (
-            group.at(-1).dom.closest(".menu-group") ?? group.at(-1).dom
-          ).nextElementSibling.classList.contains("menu-separator"),
-        "No trailing menu boundary",
-      );
-      newItems[0].callback();
+    const newNoteItem = (target) => {
+      const items = capture(target).items;
+      const matches = items.filter(i => i.titleEl?.textContent === plugin.t("newNote"));
+      ok(matches.length === 1 && matches[0].section === "action-primary", "Expected one primary New note");
+      ok(!items.some(i => i.titleEl?.textContent === plugin.t("deleteHome")), "Palette deletion in context menu");
+      return matches[0];
+    };
+    await test("Folder reuses the native New note item and preserves other native actions", async () => {
+      const item = newNoteItem(file("Empty"));
+      ok(nativeItems.some(n => n.item === item), "New note was appended instead of reused");
+      for (const original of nativeItems.filter(n => n.item !== item))
+        ok(original.item.callback === original.callback && original.item.titleEl.textContent === original.title, "Other native action changed");
+      item.callback(new MouseEvent("click"));
       await plugin.service.drain();
       await wait();
-      ok(
-        file(`Empty/${plugin.t("untitled")}.md`),
-        "Menu command did not create child",
-      );
+      ok(file(`Empty/${plugin.t("untitled")}.md`), "Folder menu created child in wrong place");
+    });
+    await test("A third-party folder menu and lookalike explorer pencil actions keep their callbacks", async () => {
+      const folder = file("Empty");
+      const Menu = capture(folder).constructor;
+      const nativeTitle = window.i18next.t("plugins.file-explorer.menu-opt-new-note");
+      for (const [source, title] of [
+        ["review-custom-folder-menu", nativeTitle],
+        ["review-custom-folder-menu", "Rename"],
+        ["file-explorer-context-menu", "Rename"],
+      ]) {
+        const menu = new Menu();
+        let called = 0;
+        menu.addItem(item => item.setSection("action-primary").setTitle(title)
+          .setIcon("lucide-edit").onClick(() => { called++; }));
+        const item = menu.items[0], callback = item.callback;
+        plugin.menu(menu, folder, source);
+        ok(item.callback === callback && item.titleEl.textContent === title, "Borrowed a different action");
+        item.callback(new MouseEvent("click"));
+        ok(called === 1, "Original callback did not run");
+      }
     });
     await test("Nonempty ordinary note promotes with content and one-step undo", async () => {
       const text = "---\ntag: 测试\n---\n# Original\n[[Elsewhere]]";
       await create("Original.md", text);
-      await plugin.create(`${root}/Original.md`);
+      newNoteItem(file("Original.md")).callback(new MouseEvent("click"));
+      await plugin.service.drain();
+      await wait();
       ok(
         (await read("Original/Original.md")) === text,
         "Original content changed",
@@ -267,11 +254,22 @@
       await plugin.service.drain();
       ok(file("Moved/Moved.md"), "External rename not followed");
     });
-    await test("Delete-home menu retains descendants and opens empty page; undo restores", async () => {
-      const menu = capture(file("Moved"));
-      menu.items
-        .find((i) => i.titleEl?.textContent === plugin.t("deleteHome"))
-        .callback();
+    await test("Palette deletion confirms the file, retains descendants and is undoable", async () => {
+      await plugin.openFolder(root + "/Moved");
+      const command = app.commands.commands["branch-note:delete-home"];
+      ok(command.checkCallback(true), "Palette command unavailable on a home");
+      command.checkCallback(false);
+      await wait();
+      const dialog = () => [...document.querySelectorAll(".modal")].find(
+        el => el.querySelector(".modal-title")?.textContent === plugin.t("removeFile"),
+      );
+      ok(dialog()?.textContent.includes(root + "/Moved/Moved.md"), "Confirmation missing file path");
+      dialog().querySelector("button.mod-cancel").click();
+      ok(file("Moved/Moved.md"), "Cancel deleted file");
+      app.commands.executeCommandById("branch-note:delete-home");
+      await wait();
+      [...dialog().querySelectorAll("button")].find(b => b.textContent === plugin.t("removeFile")).click();
+      await wait();
       await plugin.service.drain();
       await wait();
       ok(file("Moved") && !file("Moved/Moved.md"), "Home deletion failed");
@@ -291,6 +289,26 @@
       await mkdir("NoHome");
       await plugin.create(`${root}/NoHome`);
       ok(!file("NoHome/NoHome.md"), "Child creation also created homepage");
+    });
+    await test("A rejected system trash operation keeps the note open and preserves undo history", async () => {
+      const target = file("Moved/Moved.md");
+      await plugin.openFolder(root + "/Moved");
+      const originalTrash = app.fileManager.trashFile;
+      app.fileManager.trashFile = async (item) => {
+        if (item === target) return false;
+        return originalTrash.call(app.fileManager, item);
+      };
+      try {
+        let failure;
+        try { await plugin.deleteHome(target.path, target); }
+        catch (error) { failure = error.code; }
+        ok(failure === "trashFailed" && leaf.view.file === target, "Deletion failure was not restored");
+      } finally {
+        app.fileManager.trashFile = originalTrash;
+      }
+      // The preceding operation created the child in NoHome.
+      await plugin.service.undo();
+      ok(file("NoHome").children.length === 0 && file("Moved/Moved.md") === target, "Unexpected undo entry");
     });
     await test("Native Delete menu and keyboard still request deletion of the whole folder", async () => {
       explorer.revealInFolder(file("Moved"));
@@ -338,31 +356,15 @@
           if (!item.file.path.startsWith(root)) tree.selectedDoms.add(item);
       }
     });
-    await test("Plain files and folders without a home expose only the separated child command", async () => {
-      for (const item of [file("NoHome"), file("Original.md")]) {
-        const menu = capture(item);
-        const group = menu.items.filter((i) => i.section === "branch-note");
-        ok(
-          group.length === 1 &&
-            group[0].titleEl.textContent === plugin.t("newChild"),
-          "Unexpected plugin command",
-        );
-        ok(
-          (
-            group[0].dom.closest(".menu-group") ?? group[0].dom
-          ).previousElementSibling?.classList.contains("menu-separator"),
-          "Group not separated",
-        );
-      }
-      const menu = capture(file("Blank"));
-      ok(
-        menu.items.some(
-          (i) =>
-            i.section === "branch-note" &&
-            i.titleEl?.textContent === plugin.t("deleteHome"),
-        ),
-        "Empty home cannot be deleted",
-      );
+    await test("Folder without a home reserves the home name and plain notes cannot delete a home", async () => {
+      const name = plugin.t("untitled");
+      const folder = await mkdir(name);
+      newNoteItem(folder).callback(new MouseEvent("click"));
+      await plugin.service.drain();
+      await wait();
+      ok(file(`${name}/${name} 1.md`) && !file(`${name}/${name}.md`), "Child consumed home name");
+      await plugin.openMarkdown(root + "/Original.md", leaf);
+      ok(!app.commands.commands["branch-note:delete-home"].checkCallback(true), "Deletion offered on a plain note");
     });
     await test("Settings contain exactly one bilingual language selector", async () => {
       const tab = app.setting.pluginTabs.find((t) => t.id === "branch-note");
@@ -371,7 +373,7 @@
       ok(tab.getSettingDefinitions()[0].name === "Language", "English missing");
       ok(
         capture(file("Empty")).items.some(
-          (i) => i.titleEl?.textContent === "New child note",
+          (i) => i.titleEl?.textContent === "New note",
         ),
         "English menu missing",
       );
@@ -379,7 +381,7 @@
       ok(tab.getSettingDefinitions()[0].name === "语言", "Chinese missing");
       ok(
         capture(file("Empty")).items.some(
-          (i) => i.titleEl?.textContent === "新建子笔记",
+          (i) => i.titleEl?.textContent === "新建笔记",
         ),
         "Chinese menu missing",
       );
@@ -455,6 +457,126 @@
         "External empty home showed prompt",
       );
     });
+    const chooseMoveParent = async (path) => {
+      ok(app.commands.executeCommandById("branch-note:move-under"), "Move command unavailable");
+      const input = [...document.querySelectorAll("input")].find(el => el.placeholder === plugin.t("chooseParent"));
+      ok(input, "Parent picker did not open");
+      input.value = path;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait();
+      const choice = [...input.closest(".prompt").querySelectorAll(".suggestion-item")]
+        .find(el => el.textContent === path);
+      ok(choice, "Target not found in picker: " + path);
+      choice.click();
+      await plugin.service.drain();
+      await wait();
+    };
+    await test("Palette moves a note under an existing note and one undo restores both paths", async () => {
+      const packing = await create("Packing.md", "passport");
+      const trip = await create("Trip.md", "itinerary");
+      await plugin.openMarkdown(packing.path, leaf);
+      await chooseMoveParent(trip.path);
+      ok(file("Trip/Packing.md") === packing && leaf.view.file === packing, "Open note did not follow move");
+      ok(file("Trip/Trip.md") === trip, "Target note lost");
+      const hidden = root + "/Trip/.later";
+      await app.vault.adapter.write(hidden, "keep");
+      try {
+        let failure;
+        try { await plugin.service.undo(); } catch (error) { failure = error.code; }
+        ok(failure === "changed" && await app.vault.adapter.read(hidden) === "keep", "Hidden file lost");
+        ok(file("Trip/Packing.md") === packing && file("Trip/Trip.md") === trip, "Failed undo split the branch");
+      } finally {
+        if (await app.vault.adapter.exists(hidden)) await app.vault.adapter.remove(hidden);
+      }
+      await plugin.service.undo();
+      ok(file("Packing.md") === packing && file("Trip.md") === trip && !file("Trip"), "Move undo incomplete");
+    });
+    await test("Choosing a parent from an open home carries the branch and attachments", async () => {
+      await mkdir("Group");
+      const home = await create("Group/Group.md", "parent");
+      const attachment = await create("Group/list.txt", "keep");
+      await plugin.openMarkdown(home.path, leaf);
+      await chooseMoveParent(root + "/NoHome");
+      ok(file("NoHome/Group/Group.md") === home && file("NoHome/Group/list.txt") === attachment, "Branch split");
+      ok(!file("NoHome/NoHome.md"), "Created an unwanted target home");
+      await plugin.service.undo();
+      ok(file("Group/Group.md") === home && file("Group/list.txt") === attachment, "Branch undo failed");
+    });
+    await test("Palette confirmation protects a home replaced while switching away from the editor", async () => {
+      await mkdir("Confirmed");
+      const original = await create("Confirmed/Confirmed.md", "original");
+      const path = original.path;
+      await plugin.openMarkdown(path, leaf);
+      app.commands.executeCommandById("branch-note:delete-home");
+      await wait();
+      const dialog = [...document.querySelectorAll(".modal")].find(el => el.textContent.includes(path));
+      ok(dialog, "Missing confirmation for original path");
+      const previous = leaf.setViewState;
+      const owned = Object.hasOwn(leaf, "setViewState");
+      let replacement;
+      leaf.setViewState = async function (state, ...args) {
+        if (!replacement && state.type === "branch-note-home") {
+          await app.vault.rename(original, root + "/PreservedOriginal.md");
+          replacement = await app.vault.create(path, "replacement");
+        }
+        return previous.call(this, state, ...args);
+      };
+      try {
+        dialog.querySelector("button.mod-destructive").click();
+        for (let i = 0; i < 20 && dialog.isConnected; i++) await wait();
+        ok(!dialog.isConnected, "Deletion did not finish");
+        ok(replacement && file("Confirmed/Confirmed.md") === replacement, "Replacement was deleted");
+        ok(file("PreservedOriginal.md") === original && await app.vault.read(original) === "original", "Original lost");
+        ok(leaf.view.file === replacement && await app.vault.read(replacement) === "replacement", "Wrong editor after refusal");
+      } finally {
+        if (owned) leaf.setViewState = previous;
+        else delete leaf.setViewState;
+        if (dialog.isConnected) dialog.querySelector("button.mod-cancel")?.click();
+      }
+    });
+    await test("Undo deletion then undo move restores both original notes", async () => {
+      const child = await create("TwiceChild.md", "child");
+      const parent = await create("TwiceParent.md", "parent");
+      await plugin.service.moveUnder(child.path, parent.path);
+      const home = parent.path;
+      await plugin.service.deleteHome(home, parent);
+      await plugin.service.undo();
+      ok(app.vault.getAbstractFileByPath(home) !== parent, "Expected a newly restored Obsidian file");
+      await plugin.service.undo();
+      ok(file("TwiceChild.md") === child && !file("TwiceParent"), "Move history was blocked");
+      ok(await read("TwiceParent.md") === "parent", "Restored parent content changed");
+    });
+    await test("A home replaced between undo steps is preserved and the move can be retried", async () => {
+      const child = await create("RaceChild.md", "child");
+      const parent = await create("RaceParent.md", "parent");
+      await plugin.service.moveUnder(child.path, parent.path);
+      const home = parent.path, nestedChild = child.path;
+      const files = plugin.files;
+      const rename = files.rename;
+      const owned = Object.hasOwn(files, "rename");
+      let replacement, error;
+      files.rename = async function (from, to) {
+        await rename.call(this, from, to);
+        if (from === nestedChild && to === root + "/RaceChild.md") {
+          await app.vault.rename(parent, root + "/OriginalParent.md");
+          replacement = await app.vault.create(home, "replacement");
+        }
+      };
+      try { await plugin.service.undo(); }
+      catch (e) { error = e; }
+      finally {
+        if (owned) files.rename = rename;
+        else delete files.rename;
+      }
+      ok(error?.code === "changed", "Undo accepted a different home");
+      ok(app.vault.getAbstractFileByPath(nestedChild) === child && !file("RaceChild.md"), "Child rollback failed");
+      ok(replacement && app.vault.getAbstractFileByPath(home) === replacement, "Replacement was moved");
+      await app.vault.rename(replacement, root + "/Replacement.md");
+      await app.vault.rename(parent, home);
+      await plugin.service.undo();
+      ok(file("RaceChild.md") === child && file("RaceParent.md") === parent, "Retry failed");
+      ok(await read("Replacement.md") === "replacement", "Replacement content changed");
+    });
     await test("Recovery command exposes drafts even when the original folder is gone", async () => {
       const path = `${root}/Removed`;
       await plugin.retainDraft({
@@ -479,7 +601,7 @@
       } finally {
         content
           ?.closest(".modal")
-          ?.querySelector(".modal-close-button")
+          ?.querySelector(".modal-close-button, .modal-header-button")
           ?.click();
         await plugin.clearDraft(path);
       }

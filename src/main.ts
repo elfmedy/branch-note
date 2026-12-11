@@ -2,12 +2,16 @@ import {
   Plugin,
   PluginSettingTab,
   Notice,
+  ConfirmationModal,
+  Keymap,
+  MarkdownView,
   TFile,
   TFolder,
   getLanguage,
   type App,
   type Command,
   type Menu,
+  type MenuItem,
   type TAbstractFile,
   type WorkspaceLeaf,
   type OpenViewState,
@@ -27,6 +31,7 @@ import {
 import {
   ObsidianFiles,
   filterHomes,
+  folderNewNoteItem,
   routeHomeReveals,
   isExplorer,
   canRepresentFolder,
@@ -35,6 +40,7 @@ import {
 } from "./native";
 import { HOME_VIEW, HomeView, type Draft } from "./home-view";
 import { RecoveryModal } from "./recovery";
+import { ParentPicker } from "./parent-picker";
 import {
   languageFrom,
   resolveLanguage,
@@ -135,6 +141,18 @@ export default class BranchNotePlugin extends Plugin {
       const path = this.activePath();
       if (path) void this.create(path).catch((e) => this.report(e));
     });
+    const moveCommand = this.addCommand({
+      id: "move-under",
+      name: this.t("moveUnder"),
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveViewOfType(MarkdownView)?.file;
+        const source = this.app.workspace.getActiveViewOfType(HomeView)?.folder ?? file;
+        if (!source || (source instanceof TFile && source.extension.toLowerCase() !== "md")) return false;
+        if (!checking) this.pickParent(source);
+        return true;
+      },
+    });
+    this.commandLabels.push({ command: moveCommand, key: "moveUnder" });
     add("undo-page-action", "undo", () => {
       void this.service
         .undo()
@@ -144,17 +162,24 @@ export default class BranchNotePlugin extends Plugin {
         })
         .catch((e) => this.report(e));
     });
-    add("delete-home", "deleteHome", () => {
-      const path = this.activePath();
-      const folder = path && pageFolder(this.files, path);
-      if (folder) void this.deleteHome(folder).catch((e) => this.report(e));
+    const deleteCommand = this.addCommand({
+      id: "delete-home",
+      name: this.t("deleteHome"),
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveViewOfType(MarkdownView)?.file;
+        if (!file?.parent || homeOf(this.files, file.parent.path)?.path !== file.path)
+          return false;
+        if (!checking) this.confirmDeleteHome(file);
+        return true;
+      },
     });
+    this.commandLabels.push({ command: deleteCommand, key: "deleteHome" });
     add("recover-page", "recover", () => {
       if (Object.keys(this.drafts).length) new RecoveryModal(this).open();
       else new Notice(this.t("chooseRecovery"));
     });
     this.registerEvent(
-      this.app.workspace.on("file-menu", (menu, file) => this.menu(menu, file)),
+      this.app.workspace.on("file-menu", (menu, file, source) => this.menu(menu, file, source)),
     );
     this.registerEvent(
       this.app.workspace.on("layout-change", () => this.syncViews()),
@@ -188,16 +213,55 @@ export default class BranchNotePlugin extends Plugin {
     const home = this.app.workspace.getActiveViewOfType(HomeView);
     return home?.folder?.path ?? this.app.workspace.getActiveFile()?.path;
   }
-  async create(path: string): Promise<void> {
+  private pickParent(item: TFile | TFolder): void {
+    const folder = pageFolder(this.files, item.path);
+    const source = folder ? this.app.vault.getFolderByPath(folder) : item;
+    if (!source) return;
+    new ParentPicker(this.app, source, this.t("chooseParent"), (target) => {
+      if (!this.alive) return;
+      if (this.files.identity(source.path) !== source || this.files.identity(target.path) !== target) {
+        this.report(new BranchError("changed"));
+        return;
+      }
+      void this.service.moveUnder(source.path, target.path)
+        .then(() => {
+          this.refresh();
+          new Notice(`${this.t("moved")} ${source.path}`);
+        })
+        .catch((error) => this.report(error));
+    }).open();
+  }
+  async create(path: string, newTab = false): Promise<void> {
     const result = await this.service.createChild(path, this.t("untitled"));
     this.refresh();
     for (const view of this.views.keys())
       await view.fileItems[result.folder]?.setCollapsed?.(false);
-    await this.openMarkdown(result.child, undefined, {
+    const leaf = newTab ? this.app.workspace.getLeaf("tab") : undefined;
+    await this.openMarkdown(result.child, leaf, {
       state: { mode: "source" },
       eState: { rename: "all" },
     });
     new Notice(this.t("created"));
+  }
+  private confirmDeleteHome(file: TFile): void {
+    const path = file.path;
+    const folder = parentPath(path);
+    new ConfirmationModal(this.app)
+      .setTitle(this.t("removeFile"))
+      .setContent(`${path}\n${this.t("keepChildren")}`)
+      .addCancelButton()
+      .addButton((button) => button
+        .setButtonText(this.t("removeFile"))
+        .setDestructive()
+        .onClick(async () => {
+          if (!this.alive) return;
+          if (this.app.vault.getAbstractFileByPath(path) !== file || homeOf(this.files, folder)?.path !== path) {
+            this.report(new BranchError("changed", path));
+            return;
+          }
+          await this.deleteHome(path, file).catch((error) => this.report(error));
+        }))
+      .open();
   }
   async openMarkdown(
     path: string,
@@ -226,59 +290,50 @@ export default class BranchNotePlugin extends Plugin {
       });
     this.decorate();
   }
-  async deleteHome(path: string): Promise<void> {
-    const home = homeOf(this.files, path);
+  async deleteHome(path: string, confirmedFile: TFile): Promise<void> {
+    const folder = parentPath(path);
     const leaf = this.app.workspace.getLeaf(false);
     const previous = leaf.getViewState();
     const showingHome =
       previous.type === "markdown" &&
-      home &&
-      previous.state?.file === home.path;
+      previous.state?.file === path;
     // Detach the active Markdown view before deleting its file, so native auto-close
     // cannot race with opening the folder's placeholder in the same tab.
     if (showingHome)
       await leaf.setViewState({
         type: HOME_VIEW,
-        state: { folder: path },
+        state: { folder },
         active: true,
       });
     try {
-      await this.service.deleteHome(path);
+      await this.service.deleteHome(path, confirmedFile);
     } catch (error) {
-      if (showingHome && homeOf(this.files, path))
-        await leaf.setViewState(previous);
+      if (showingHome && leaf.view instanceof HomeView && leaf.view.folder?.path === folder) {
+        const remaining = homeOf(this.files, folder);
+        if (remaining)
+          await leaf.setViewState({ ...previous, state: { ...previous.state, file: remaining.path } });
+      }
       throw error;
     }
     this.refresh();
-    await this.openFolder(path);
+    await this.openFolder(folder);
     new Notice(this.t("deleted"));
   }
-  private menu(menu: Menu, file: TAbstractFile): void {
-    if (
-      !(file instanceof TFolder) &&
-      !(file instanceof TFile && file.extension.toLowerCase() === "md")
-    )
-      return;
-    menu.addItem((item) =>
-      item
-        .setSection("branch-note")
-        .setTitle(this.t("newChild"))
-        .setIcon("plus")
-        .onClick(() => {
-          void this.create(file.path).catch((e) => this.report(e));
-        }),
-    );
-    const folder = pageFolder(this.files, file.path);
-    if (folder && homeOf(this.files, folder)) {
-      menu.addItem((item) =>
-        item
-          .setSection("branch-note")
-          .setTitle(this.t("deleteHome"))
-          .setIcon("trash-2")
-          .onClick(() => {
-            void this.deleteHome(folder).catch((e) => this.report(e));
-          }),
-      );
+  private menu(menu: Menu, file: TAbstractFile, source: string): void {
+    const configure = (item: MenuItem) => item
+      .setSection("action-primary")
+      .setTitle(this.t("newNote"))
+      .setIcon("lucide-edit")
+      .onClick((event) => {
+        void this.create(file.path, Keymap.isModifier(event, "Mod")).catch((e) => this.report(e));
+      });
+    if (file instanceof TFolder) {
+      if (file.isRoot() || source !== "file-explorer-context-menu") return;
+      const native = folderNewNoteItem(menu);
+      if (native) configure(native);
+      // Unknown explorer layout: leave its creation action intact.
+    } else if (file instanceof TFile && file.extension.toLowerCase() === "md") {
+      menu.addItem(configure);
     }
   }
   private syncViews(): void {

@@ -52,10 +52,6 @@ export class HomeView extends ItemView {
     if (!this.folder) return;
     const body = this.contentEl.createDiv({ cls: "bn-home-body" });
     body.createEl("h1", { text: this.folder.name });
-    body.createEl("p", {
-      text: this.plugin.t("emptyDescription"),
-      cls: "bn-home-description",
-    });
     const start = body.createEl("button", {
       text: this.plugin.t("start"),
       cls: "mod-cta bn-start",
@@ -82,9 +78,6 @@ export class HomeView extends ItemView {
     });
   }
   updateLanguage(): void {
-    this.contentEl
-      .querySelector(".bn-home-description")
-      ?.setText(this.plugin.t("emptyDescription"));
     this.contentEl.querySelector(".bn-start")?.setText(this.plugin.t("start"));
   }
 }

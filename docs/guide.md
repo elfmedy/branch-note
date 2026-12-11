@@ -6,16 +6,18 @@
 
 A folder's home is an ordinary Markdown file with the same name: `Project/Project.md`. Files created outside Obsidian are recognized too; an empty home still opens in the native editor. Only a missing home shows **Start writing**. That button creates an empty home and opens it immediately.
 
-**New child note** on `Project.md` first moves the original to `Project/Project.md`, then creates `Project/Untitled.md` (or `未命名.md` in Chinese). Original content is preserved. The child stays an ordinary file until you give it children. On an existing folder, the command creates only a child; it does not create the folder's home.
+**New note** on `Project.md` first moves the original to `Project/Project.md`, then creates `Project/Untitled.md` (or `未命名.md` in Chinese). Original content is preserved. The child stays an ordinary file until you give it children. On an existing folder, the command creates only a child; it does not create the folder's home.
 
 The home is hidden as a separate file-explorer entry. Clicking the folder name opens it without changing the folder's fold. Arrows expand or collapse visible children. Native reveal of a hidden home targets its folder; ordinary child-file reveal still expands the necessary ancestors.
 
 ## Rename and delete
 
+To organize an existing note, open it and run **Branch Note: Move under another note…** in the command palette. Search by name or path and pick its parent. A plain note or an existing folder can receive it. Moving a parent carries its descendants and attachments. A name conflict stops the move. **Undo last page action** reverses the move and any parent conversion together.
+
 - Renaming a folder or renaming its home through the editor title synchronizes both names. Links follow Obsidian's automatic-link-update preference and resolution rules.
 - Moving the home to another folder keeps native file-move behavior. Conflicting destinations are preserved, and the operation stops with a notice.
 - A raw folder rename while the plugin is active attempts to synchronize the old home. Changes made while the plugin is disabled cannot be reconstructed automatically.
-- **Delete home note** appears only when a home exists. It removes that file and retains the folder and children, using your configured trash preference.
+- While the matching Markdown note is open, the command palette offers **Delete this note file, keep children…**. Confirm the displayed path to remove the file using your configured deletion preference. The folder, child notes, and attachments are kept.
 - Native **Delete**, keyboard deletion and bulk deletion retain their normal behavior, including deleting entire folders.
 
 ## Undo and recovery

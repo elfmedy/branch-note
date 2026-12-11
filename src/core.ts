@@ -1,15 +1,18 @@
 export type Node = { path: string; name: string; kind: "file" | "folder" };
 export interface FilePort {
   get(path: string): Node | undefined;
+  identity(path: string): object | undefined;
   children(path: string): Node[];
   read(path: string): Promise<string>;
-  create(path: string, content: string): Promise<void>;
+  create(path: string, content: string): Promise<object>;
   mkdir(path: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   trash(path: string): Promise<void>;
   removeEmpty(path: string): Promise<void>;
 }
 export type Failure =
+  | "invalidParent"
+  | "trashFailed"
   | "conflict"
   | "missing"
   | "unsupported"
@@ -61,6 +64,11 @@ export function visibleChildren(fs: FilePort, folder: string): Node[] {
   const home = homeOf(fs, folder);
   return fs.children(folder).filter((n) => n.path !== home?.path);
 }
+export function canNestUnder(source: string, target: string): boolean {
+  return !!target && target !== "/" && !equalName(source, target) &&
+    !target.toLowerCase().startsWith(source.toLowerCase() + "/") &&
+    !equalName(parentPath(source), target);
+}
 function available(fs: FilePort, path: string, except?: string): void {
   if (
     fs
@@ -72,6 +80,8 @@ function available(fs: FilePort, path: string, except?: string): void {
 export class BranchService {
   private tail: Promise<unknown> = Promise.resolve();
   private history: (() => Promise<void>)[] = [];
+  // Only files recreated by our own undo inherit the previous file's history.
+  private restoredFrom = new WeakMap<object, object>();
   constructor(public fs: FilePort) {}
   get canUndo(): boolean {
     return this.history.length > 0;
@@ -106,6 +116,40 @@ export class BranchService {
       );
     throw error;
   }
+  private assertIdentity(path: string, expected: object | undefined): void {
+    if (!expected || this.fs.identity(path) !== expected)
+      throw new BranchError("changed", path);
+  }
+  private assertHistoryIdentity(path: string, expected: object | undefined): void {
+    const current = this.fs.identity(path);
+    if (!current || !expected ||
+      (this.restoredFrom.get(current) ?? current) !== (this.restoredFrom.get(expected) ?? expected))
+      throw new BranchError("changed", path);
+  }
+  private async moveAndTrack(
+    from: string, to: string, expected: object | undefined, revert: (() => Promise<void>)[],
+  ): Promise<void> {
+    this.assertHistoryIdentity(from, expected);
+    const originalParent = this.fs.identity(parentPath(from));
+    available(this.fs, to);
+    await this.fs.rename(from, to);
+    revert.push(async () => {
+      this.assertHistoryIdentity(to, expected);
+      this.assertIdentity(parentPath(from), originalParent);
+      available(this.fs, from);
+      await this.fs.rename(to, from);
+    });
+  }
+  private async promote(path: string, folder: string, revert: (() => Promise<void>)[]): Promise<void> {
+    const original = this.fs.identity(path);
+    await this.fs.mkdir(folder);
+    const identity = this.fs.identity(folder);
+    revert.push(async () => {
+      this.assertIdentity(folder, identity);
+      await this.fs.removeEmpty(folder);
+    });
+    await this.moveAndTrack(path, join(folder, basename(path)), original, revert);
+  }
   createChild(
     path: string,
     untitled: string,
@@ -135,13 +179,7 @@ export class BranchService {
       const undo: (() => Promise<void>)[] = [];
       try {
         if (promote) {
-          await this.fs.mkdir(folder);
-          undo.push(() => this.fs.removeEmpty(folder));
-          await this.fs.rename(path, home);
-          undo.push(async () => {
-            available(this.fs, path);
-            await this.fs.rename(home, path);
-          });
+          await this.promote(path, folder, undo);
         }
         await this.fs.create(child, "");
       } catch (e) {
@@ -174,12 +212,73 @@ export class BranchService {
             const restore: (() => Promise<void>)[] = [];
             if (this.fs.get(path) && !this.fs.get(home))
               restore.push(() => this.fs.rename(path, home));
-            restore.unshift(() => this.fs.create(child, ""));
+            restore.unshift(async () => { await this.fs.create(child, ""); });
             return this.rollback(restore, e);
           }
         }
       });
       return { child, folder };
+    });
+  }
+  moveUnder(sourcePath: string, targetPath: string): Promise<void> {
+    const selectedSource = this.fs.identity(sourcePath);
+    const selectedTarget = this.fs.identity(targetPath);
+    return this.serial(async () => {
+      this.assertIdentity(sourcePath, selectedSource);
+      this.assertIdentity(targetPath, selectedTarget);
+      const source = pageFolder(this.fs, sourcePath) ?? sourcePath;
+      const target = pageFolder(this.fs, targetPath) ?? targetPath;
+      const moved = this.fs.get(source);
+      const parent = this.fs.get(target);
+      if (!moved || !parent) throw new BranchError("missing");
+      if (!source || source === "/" || !canNestUnder(source, target))
+        throw new BranchError("invalidParent", target);
+      if ([moved, parent].some(n => n.kind === "file" && !/\.md$/i.test(n.name)))
+        throw new BranchError("unsupported");
+      const promote = parent.kind === "file";
+      const folder = promote ? join(parentPath(target), stem(parent.name)) : target;
+      const destination = join(folder, moved.name);
+      if (promote) {
+        if (!validName(stem(parent.name))) throw new BranchError("invalidName", parent.name);
+        available(this.fs, folder);
+      }
+      if (equalName(moved.name, basename(folder) + ".md"))
+        throw new BranchError("conflict", destination);
+      available(this.fs, destination);
+      const sourceId = this.fs.identity(source);
+      const sourceParentId = this.fs.identity(parentPath(source));
+      const targetId = this.fs.identity(target);
+      const revert: (() => Promise<void>)[] = [];
+      try {
+        if (promote) await this.promote(target, folder, revert);
+        await this.moveAndTrack(source, destination, sourceId, revert);
+      } catch (error) {
+        return this.rollback(revert, error);
+      }
+      const folderId = this.fs.identity(folder);
+      const home = join(folder, parent.name);
+      this.remember(async () => {
+        this.assertHistoryIdentity(destination, sourceId);
+        this.assertIdentity(parentPath(source), sourceParentId);
+        this.assertIdentity(folder, folderId);
+        if (promote) {
+          this.assertHistoryIdentity(home, targetId);
+          if (this.fs.children(folder).some(n => n.path !== destination && n.path !== home))
+            throw new BranchError("changed", folder);
+          available(this.fs, target);
+        }
+        const restore: (() => Promise<void>)[] = [];
+        try {
+          await this.moveAndTrack(destination, source, sourceId, restore);
+          if (promote) {
+            await this.moveAndTrack(home, target, targetId, restore);
+            this.assertIdentity(folder, folderId);
+            await this.fs.removeEmpty(folder);
+          }
+        } catch (error) {
+          return this.rollback(restore, error);
+        }
+      });
     });
   }
   createHome(folder: string): Promise<string> {
@@ -248,17 +347,20 @@ export class BranchService {
         await this.fs.rename(oldHome.path, destination);
     });
   }
-  deleteHome(folder: string): Promise<void> {
+  deleteHome(path: string, confirmedFile: object): Promise<void> {
+    const folder = parentPath(path);
     return this.serial(async () => {
-      const home = homeOf(this.fs, folder);
-      if (!home) throw new BranchError("missing", folder);
-      const content = await this.fs.read(home.path);
-      await this.fs.trash(home.path);
+      this.assertIdentity(path, confirmedFile);
+      if (homeOf(this.fs, folder)?.path !== path) throw new BranchError("changed", path);
+      const folderId = this.fs.identity(folder);
+      const content = await this.fs.read(path);
+      this.assertIdentity(path, confirmedFile);
+      await this.fs.trash(path);
       this.remember(async () => {
-        if (this.fs.get(folder)?.kind !== "folder")
-          throw new BranchError("missing", folder);
-        available(this.fs, home.path);
-        await this.fs.create(home.path, content);
+        this.assertIdentity(folder, folderId);
+        available(this.fs, path);
+        const restored = await this.fs.create(path, content);
+        this.restoredFrom.set(restored, this.restoredFrom.get(confirmedFile) ?? confirmedFile);
       });
     });
   }

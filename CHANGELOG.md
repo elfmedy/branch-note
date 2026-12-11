@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Move an existing note under another note from the command palette. Moving a parent carries its children and attachments. One undo restores the previous layout.
+- Use **New note** on a Markdown note or folder to create a child. A folder without a home opens to its title and **Start writing**.
+- Delete just the current home file from the command palette. The confirmation shows the file path.
+- Protect replaced files during deletion and move undo, preserve move history after undoing a deletion, and report failed trash operations.
+- Preserve third-party folder menu actions when identifying the native **New note** item.
+
 ## 0.1.4
 
 - Select the new child note's title using Obsidian's native new-note behavior, so it can be named immediately.
