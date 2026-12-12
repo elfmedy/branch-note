@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Rename a folder without a home by editing its inline title. The title follows Obsidian’s page margins and readable line length.
+- The **Start writing** prompt explains when there is no page yet. If a home appears elsewhere, the open tab offers **Open page** and preserves your title edit.
+- Reject hidden folder names, preserve title edits when an ancestor moves, and protect replacement folders during rename undo. After an invalid title, the next independent **Start writing** click works immediately.
+
 ## 0.2.0
 
 - Move an existing note under another note from the command palette. Moving a parent carries its children and attachments. One undo restores the previous layout.

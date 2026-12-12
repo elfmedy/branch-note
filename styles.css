@@ -1,5 +1,21 @@
 .nav-folder-title.bn-leaf > .collapse-icon { visibility: hidden; pointer-events: none; }
 .nav-folder-title.bn-current { color: var(--nav-item-color-active); background: var(--nav-item-background-active); }
-.bn-home .bn-home-body { max-width: var(--file-line-width, 700px); margin: 0 auto; padding: 48px 24px; }
-.bn-home .bn-start { margin-top: 20px; }
+.workspace-leaf-content .view-content.bn-home { padding: 0; overflow: hidden; }
+.bn-home .bn-home-body .inline-title[contenteditable] { display: block; }
+.bn-writing-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--size-4-3);
+  box-sizing: border-box;
+  max-inline-size: 28rem;
+  padding: var(--size-4-4);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+.bn-writing-prompt .bn-writing-hint {
+  margin: 0;
+  color: var(--text-muted);
+}
 .bn-recovery textarea { display:block; width:100%; min-height:160px; margin-bottom:12px; resize:vertical; }

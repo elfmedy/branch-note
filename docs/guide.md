@@ -6,6 +6,10 @@
 
 A folder's home is an ordinary Markdown file with the same name: `Project/Project.md`. Files created outside Obsidian are recognized too; an empty home still opens in the native editor. Only a missing home shows **Start writing**. That button creates an empty home and opens it immediately.
 
+Click the title above **Start writing** to rename the folder. Press Enter or click away to save, or press Esc to cancel. Folder names cannot start with a dot (`.`). Renaming alone leaves the home uncreated.
+
+If the home is created elsewhere, the open tab shows **Open page**. You can finish editing the title before opening the existing page.
+
 **New note** on `Project.md` first moves the original to `Project/Project.md`, then creates `Project/Untitled.md` (or `未命名.md` in Chinese). Original content is preserved. The child stays an ordinary file until you give it children. On an existing folder, the command creates only a child; it does not create the folder's home.
 
 The home is hidden as a separate file-explorer entry. Clicking the folder name opens it without changing the folder's fold. Arrows expand or collapse visible children. Native reveal of a hidden home targets its folder; ordinary child-file reveal still expands the necessary ancestors.

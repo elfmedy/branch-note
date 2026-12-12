@@ -2,6 +2,8 @@
 
 ## Verified
 
+The **0.2.1** folder title and writing prompt passed 43 desktop Sandbox checks on Windows with Obsidian **1.15.1** and Quiet Tree **0.4.3**. [Validation record](VALIDATION.md)
+
 **0.2.0** was exercised on Windows with Obsidian **1.15.1** and Quiet Tree **0.4.3**. The 37 desktop Sandbox checks covered creating and moving notes, carrying descendants and attachments, undo, preserving files replaced during an operation, native menu callbacks and title focus. See [validation](VALIDATION.md) for the release test record.
 
 ### Earlier release baseline

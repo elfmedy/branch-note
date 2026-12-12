@@ -67,7 +67,22 @@
         "Missing placeholder view",
       );
       const body = leaf.view.contentEl.querySelector(".bn-home-body");
-      ok(body?.children.length === 2 && body.firstElementChild?.textContent === "Empty" && body.lastElementChild?.textContent === plugin.t("start"), "Expected only title and Start writing");
+      const title = body?.querySelector(":scope > .inline-title");
+      const prompt = title?.nextElementSibling;
+      ok(title?.textContent === "Empty" && prompt?.matches(".bn-writing-prompt"), "Expected a separate prompt below the title");
+      const hint = prompt.querySelector(".bn-writing-hint");
+      const start = prompt.querySelector("button");
+      ok(prompt.children.length === 2 && hint?.textContent === plugin.t("empty") &&
+        start?.textContent === plugin.t("start"), "Missing the status or its single action");
+      const titleBox = title.getBoundingClientRect(), promptBox = prompt.getBoundingClientRect();
+      ok(Math.abs(titleBox.left - promptBox.left) < 1 && promptBox.top >= titleBox.bottom &&
+        promptBox.width <= titleBox.width && hint.getBoundingClientRect().height > 0, "Prompt layout is misaligned or hidden");
+      for (const language of ["en", "zh"]) {
+        await plugin.setLanguage(language);
+        ok(hint.textContent === plugin.t("empty") && start.textContent === plugin.t("start"),
+          "Open prompt did not follow the language change");
+      }
+      await plugin.setLanguage(originalLanguage);
       ok(!file("Empty/Empty.md"), "Opening created a file");
       explorer.revealInFolder(file("Empty"));
       await wait();
@@ -84,6 +99,147 @@
       else
         ok(row.querySelector(".qt-handle"), "Quiet Tree handle missing");
       ok(!row.querySelector(".bn-menu,.bn-icon"), "Unexpected decoration");
+    });
+    await test("Folder title matches the native title with readable line length on and off", async () => {
+      const previous = app.vault.config.readableLineLength;
+      await create("Layout.md");
+      const metrics = (selector) => {
+        const title = leaf.view.contentEl.querySelector(selector);
+        const box = title.getBoundingClientRect(), style = getComputedStyle(title);
+        return [box.left, box.top, box.width, box.height, parseFloat(style.fontSize)];
+      };
+      try {
+        for (const readable of [false, true]) {
+          await plugin.openFolder(root + "/Empty");
+          app.vault.setConfig("readableLineLength", readable);
+          await wait();
+          const folder = metrics(".bn-home .inline-title");
+          await plugin.openMarkdown(root + "/Layout.md", leaf, { state: { mode: "source" } });
+          await wait();
+          const note = metrics(".markdown-source-view .inline-title");
+          ok(note[2] > 0 && folder.every((n, i) => Math.abs(n - note[i]) < 1),
+            `Title geometry differs (readable=${readable}): ${folder} vs ${note}`);
+        }
+      } finally {
+        app.vault.setConfig("readableLineLength", previous);
+      }
+    });
+    await test("Folder title edits rename the folder and children without creating a home", async () => {
+      const folder = await mkdir("Title");
+      await create("Title/Child.md", "child");
+      await plugin.openFolder(folder.path);
+      const title = leaf.view.contentEl.querySelector(".inline-title");
+      const edit = (name, key, composing = false) => {
+        title.focus();
+        title.textContent = name;
+        title.dispatchEvent(new KeyboardEvent("keydown", { key, isComposing: composing, bubbles: true, cancelable: true }));
+      };
+      edit("尚在输入", "Enter", true);
+      ok(document.activeElement === title && file("Title") === folder, "IME confirmation submitted the title");
+      edit("Cancelled", "Escape");
+      ok(title.textContent === "Title", "Escape did not restore the folder name");
+      edit("改名", "Enter");
+      await plugin.service.drain();
+      ok(file("改名") === folder && await read("改名/Child.md") === "child" && !file("改名/改名.md"), "Rename changed folder contents");
+      ok(leaf.tabHeaderInnerTitleEl.textContent === "改名", "Tab label is stale");
+      await plugin.service.undo();
+      ok(title.textContent === "Title" && leaf.view.getState().folder === root + "/Title", "Undo did not update the open title");
+      for (const invalid of ["", "A/B", "Empty"]) {
+        edit(invalid, "Enter");
+        await plugin.service.drain();
+        await wait();
+        ok(title.textContent === "Title" && file("Title") === folder, "Invalid or conflicting name was kept");
+      }
+      title.focus();
+      title.textContent = "Written";
+      const start = leaf.view.contentEl.querySelector(".bn-start");
+      start.focus();
+      start.click();
+      await wait();
+      ok(leaf.view.file === file("Written/Written.md") && leaf.view.getViewType() === "markdown" &&
+        await read("Written/Child.md") === "child", "Start did not use the committed folder title");
+    });
+    await test("A hidden title leaves both the folder and its child visible", async () => {
+      const folder = await mkdir("Visible");
+      const child = await create("Visible/Child.md", "keep");
+      await plugin.openFolder(folder.path);
+      const title = leaf.view.contentEl.querySelector(".inline-title");
+      title.focus();
+      title.textContent = ".hidden";
+      title.blur();
+      await plugin.service.drain();
+      await wait();
+      ok(title.textContent === "Visible" && file("Visible") === folder &&
+        file("Visible/Child.md") === child && !await app.vault.adapter.exists(root + "/.hidden"),
+        "Hidden rename moved or unindexed the folder");
+    });
+    await test("Undo never targets a replacement created before the title rename finishes", async () => {
+      const original = await mkdir("OriginalTitle");
+      await plugin.openFolder(original.path);
+      const title = leaf.view.contentEl.querySelector(".inline-title");
+      const files = plugin.files, rename = files.rename, owned = Object.hasOwn(files, "rename");
+      let replacement;
+      files.rename = async function (from, to) {
+        await rename.call(this, from, to);
+        if (from === root + "/OriginalTitle" && to === root + "/NewTitle") {
+          await app.vault.rename(original, root + "/MovedTitle");
+          replacement = await mkdir("NewTitle");
+          await create("NewTitle/Unrelated.md", "keep");
+        }
+      };
+      try {
+        title.focus();
+        title.textContent = "NewTitle";
+        title.blur();
+        await plugin.service.drain();
+      } finally {
+        if (owned) files.rename = rename;
+        else delete files.rename;
+      }
+      let error;
+      try { await plugin.service.undo(); } catch (e) { error = e; }
+      ok(error?.code === "changed" && replacement && file("NewTitle") === replacement &&
+        file("MovedTitle") === original && !file("OriginalTitle") && await read("NewTitle/Unrelated.md") === "keep",
+        "Undo moved a replacement or its contents");
+    });
+    await test("Moving an ancestor preserves the focused title draft and commits at the new path", async () => {
+      const parent = await mkdir("Ancestor");
+      const child = await mkdir("Ancestor/Child");
+      await plugin.openFolder(child.path);
+      const title = leaf.view.contentEl.querySelector(".inline-title");
+      title.focus();
+      title.textContent = "编辑中";
+      await app.vault.rename(parent, root + "/MovedAncestor");
+      await wait();
+      ok(document.activeElement === title && title.textContent === "编辑中", "Ancestor rename replaced the draft");
+      title.blur();
+      await plugin.service.drain();
+      ok(file("MovedAncestor/编辑中") === child && !file("MovedAncestor/编辑中/编辑中.md"),
+        "Draft committed at the wrong path or created a home");
+    });
+    await test("A failed title blocks its own Start click and a later activation succeeds on the first try", async () => {
+      const folder = await mkdir("RetryTitle");
+      await plugin.openFolder(folder.path);
+      const title = leaf.view.contentEl.querySelector(".inline-title");
+      const start = leaf.view.contentEl.querySelector(".bn-start");
+      title.focus();
+      title.textContent = "A/B";
+      if (start.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 })))
+        start.focus();
+      await wait();
+      start.click();
+      await wait();
+      ok(title.textContent === folder.name && !file("RetryTitle/RetryTitle.md"), "Failed rename created a home");
+      title.focus();
+      title.textContent = ".hidden";
+      start.focus(); // Tab away from an invalid title without activating Start.
+      await wait();
+      start.blur();
+      start.focus();
+      start.click();
+      await wait();
+      ok(leaf.view.getViewType() === "markdown" && leaf.view.file === file("RetryTitle/RetryTitle.md"),
+        "A previous failure swallowed the next click");
     });
     await test("Folder click opens page without toggling expansion", async () => {
       await create("Empty/Child.md");
@@ -436,18 +592,38 @@
         "Editor rename broke incoming link",
       );
     });
-    await test("An externally created empty home opens directly; a stale Start button never overwrites content", async () => {
+    await test("An open prompt tracks external home creation, moves and deletion without disturbing title edits", async () => {
       await mkdir("Draft");
       await plugin.openFolder(root + "/Draft");
-      const start = leaf.view.contentEl.querySelector(".bn-start");
-      await create("Draft/Draft.md", "external wins");
+      const body = leaf.view.contentEl;
+      const start = body.querySelector(".bn-start"), hint = body.querySelector(".bn-writing-hint");
+      const title = body.querySelector(".inline-title");
+      title.focus();
+      title.textContent = "Draft renamed";
+      const status = async (present) => {
+        await wait();
+        ok(start.textContent === plugin.t(present ? "openHome" : "start") &&
+          hint.textContent === plugin.t(present ? "homeReady" : "empty"), "Stale home status");
+        ok(title.textContent === "Draft renamed" && document.activeElement === title, "Prompt update interrupted editing");
+      };
+      const first = await create("Draft/Draft.md", "external");
+      await status(true);
+      await app.vault.rename(first, root + "/Elsewhere.md");
+      await status(false);
+      await app.vault.rename(first, root + "/Draft/DRAFT.md");
+      await status(true);
+      await app.vault.delete(first, true);
+      await status(false);
+      const existing = await create("Draft/Draft.md", "external wins");
+      await status(true);
       start.click();
       await plugin.service.drain();
       await wait();
       ok(
         leaf.view.getViewType() === "markdown" &&
-          (await read("Draft/Draft.md")) === "external wins",
-        "Stale button overwrote content",
+          leaf.view.file === existing && file("Draft renamed/Draft renamed.md") === existing &&
+          await app.vault.read(existing) === "external wins",
+        "Open page lost the title edit or replaced existing content",
       );
       await mkdir("ExternalEmpty");
       await create("ExternalEmpty/ExternalEmpty.md", "");

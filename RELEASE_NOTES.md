@@ -1,21 +1,19 @@
 ## 中文
 
-打开已有笔记，在命令面板选择 **移到笔记下…**，再选父笔记。例如，把已经写好的「行李清单」移到「旅行计划」下。移动父笔记时，子笔记和附件会一起移动。选择 **撤销上次页面操作** 可以一次还原。
+打开尚无正文页的目录，可以直接点标题改名。按 Enter 或点别处保存，按 Esc 取消。要给这篇笔记添加正文，点标题下方的 **开始书写**，插件会创建同名 Markdown 文件并打开原生编辑器。
 
-- 右键 Markdown 笔记或目录，选择 **新建笔记** 即可在当前条目下创建笔记。尚无首页的目录打开后只显示标题和 **开始书写**。
-- 打开目录首页后，可在命令面板选择 **仅删除本篇笔记文件，保留子项…**。确认框会显示具体路径。文件列表里的原生删除仍可删除整个目录。
-- 删除或撤销期间遇到同路径替换文件会停止操作。撤销首页删除后可以继续撤销之前的移动。修复了回收站拒绝操作时的成功提示，并保留第三方目录菜单的原有命令。
+- 如果已在别处创建正文页，提示区会显示 **打开正文**。正在输入的标题会保留，上级目录改名也可以继续编辑。
+- 以英文句点开头的目录名会收到提示，避免目录和子笔记从文件树中消失。改名失败后可以直接重试。撤销改名会核对原目录，保护后来占用同一路径的目录。
 
-最低要求为 Obsidian **1.13.7**。38 项单元测试和 37 项 Windows 桌面 Sandbox 检查通过。桌面验证环境为 Obsidian 1.15.1 和 Quiet Tree 0.4.3。[中文使用指南](https://github.com/elfmedy/branch-note/blob/0.2.0/docs/guide.zh-CN.md)
+最低支持 Obsidian **1.13.7**。[中文使用指南](https://github.com/elfmedy/branch-note/blob/0.2.1/docs/guide.zh-CN.md)
 
 ## English
 
-Open an existing note, run **Move under another note…** in the command palette, and choose its parent. Moving a parent carries its child notes and attachments. **Undo last page action** restores the previous layout in one step.
+Open a folder that has no home page and click its title to rename it. Press Enter or click away to save, or press Esc to cancel. When you’re ready to write, choose **Start writing** below the title to create the matching Markdown file and open it in Obsidian’s editor.
 
-- Choose **New note** on a Markdown note or folder to create a child. A folder without a home opens to its title and **Start writing**.
-- With a folder’s home note open, use **Delete this note file, keep children…** in the command palette. The confirmation shows the file path. The native explorer delete action can still remove the entire folder.
-- Deletion and move undo stop if another file replaces the expected note. Undoing home deletion preserves earlier move history. Failed trash operations are reported, and third-party folder menu callbacks are preserved.
+- If a home page appears elsewhere, the prompt changes to **Open page**. You can finish editing the title, even if a parent folder moves.
+- Folder names starting with a dot are rejected so the folder and its children stay visible. You can retry after an invalid title. Undo checks the original folder’s identity before reverting a rename.
 
-Requires Obsidian **1.13.7+**. All 38 unit tests and 37 Windows desktop Sandbox checks passed. Desktop testing used Obsidian 1.15.1 and Quiet Tree 0.4.3. [Usage guide](https://github.com/elfmedy/branch-note/blob/0.2.0/docs/guide.md) · [Validation](https://github.com/elfmedy/branch-note/blob/0.2.0/VALIDATION.md)
+Requires Obsidian **1.13.7+**. The release was verified with 41 unit tests and 43 Windows desktop Sandbox checks. [Usage guide](https://github.com/elfmedy/branch-note/blob/0.2.1/docs/guide.md) · [Validation record](https://github.com/elfmedy/branch-note/blob/0.2.1/VALIDATION.md)
 
 For manual installation, download all three release assets into `.obsidian/plugins/branch-note/`.

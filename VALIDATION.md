@@ -1,5 +1,13 @@
 # Validation
 
+## Folder title and writing prompt trial — 2026-12-12
+
+Release **0.2.1** uses the runtime source from this trial with updated version metadata.
+
+The local trial passed 41 unit tests, type checking, lint, release metadata and bundle checks. The three installed Sandbox assets matched the build by SHA-256. On Windows, all 34 checks in `sandbox-check.js` and all 9 checks in `sandbox-issues.js` passed.
+
+The Sandbox exercised hidden folder names, a replacement at the rename destination before the operation returned, and an ancestor rename during a title edit. It also checked live prompt updates on home creation, rename and deletion, preserving the draft and opening the existing content. Button checks covered an invalid title submitted with the same click and the first independent click after a failed keyboard focus change.
+
 ## 0.2.0 release
 
 The runtime source matches the local review build tested below. The release updates version metadata to 0.2.0. The verified desktop environment was Windows Obsidian 1.15.1 with Quiet Tree 0.4.3.

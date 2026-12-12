@@ -42,8 +42,7 @@ export function validName(name: string): boolean {
     !/[\\/:*?"<>|]/.test(name) &&
     !name.split("").some((c) => c.charCodeAt(0) < 32) &&
     !/[. ]$/.test(name) &&
-    name !== "." &&
-    name !== ".." &&
+    !name.startsWith(".") &&
     !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)
   );
 }
@@ -281,8 +280,9 @@ export class BranchService {
       });
     });
   }
-  createHome(folder: string): Promise<string> {
+  createHome(folder: string, expectedFolder?: object): Promise<string> {
     return this.serial(async () => {
+      if (expectedFolder) this.assertIdentity(folder, expectedFolder);
       if (!folder || folder === "/" || this.fs.get(folder)?.kind !== "folder")
         throw new BranchError("missing", folder);
       const home = homeOf(this.fs, folder);
@@ -302,7 +302,11 @@ export class BranchService {
     });
   }
   renameFolder(from: string, to: string, remember = true): Promise<void> {
-    return this.serial(() => this.moveFolder(from, to, remember));
+    const folder = this.fs.identity(from);
+    return this.serial(() => {
+      if (folder) this.assertIdentity(from, folder);
+      return this.moveFolder(from, to, remember);
+    });
   }
   private async moveFolder(
     from: string,
@@ -314,6 +318,7 @@ export class BranchService {
       throw new BranchError("missing", from);
     if (!validName(basename(to)) || to.startsWith(`${from}/`))
       throw new BranchError("invalidName", to);
+    const folder = this.fs.identity(from);
     available(this.fs, to, from);
     const home = homeOf(this.fs, from),
       nextHome = join(from, `${basename(to)}.md`);
@@ -322,14 +327,26 @@ export class BranchService {
     const undo: (() => Promise<void>)[] = [];
     try {
       if (home && home.path !== nextHome) {
+        const homeId = this.fs.identity(home.path);
         await this.fs.rename(home.path, nextHome);
-        undo.push(() => this.fs.rename(nextHome, home.path));
+        undo.push(async () => {
+          this.assertIdentity(from, folder);
+          this.assertIdentity(nextHome, homeId);
+          available(this.fs, home.path, nextHome);
+          await this.fs.rename(nextHome, home.path);
+        });
       }
+      this.assertIdentity(from, folder);
       await this.fs.rename(from, to);
     } catch (e) {
       return this.rollback(undo, e);
     }
-    if (remember) this.remember(() => this.moveFolder(to, from, false));
+    if (remember) {
+      this.remember(() => {
+        this.assertIdentity(to, folder);
+        return this.moveFolder(to, from, false);
+      });
+    }
   }
   followExternalRename(from: string, to: string): Promise<void> {
     return this.serial(async () => {

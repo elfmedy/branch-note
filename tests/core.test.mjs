@@ -464,6 +464,24 @@ test("rename does not create absent home and never adopts an unrelated child", a
   await assert.rejects(s.renameFolder("B", "C"), code("conflict"));
   assert.equal(fs.snapshot(), before);
 });
+test("folder title actions preserve a replacement at the same path", async () => {
+  const { fs, s } = setup();
+  await fs.mkdir("A");
+  const original = fs.identity("A");
+  const queued = s.renameFolder("A", "B");
+  const rejected = assert.rejects(queued, code("changed"));
+  await fs.rename("A", "Moved");
+  await fs.mkdir("A");
+  await rejected;
+  await assert.rejects(s.createHome("A", original), code("changed"));
+  assert.deepEqual(fs.children("A"), []);
+  await s.renameFolder("Moved", "B");
+  await fs.rename("B", "MovedAgain");
+  await fs.mkdir("B");
+  await assert.rejects(s.undo(), code("changed"));
+  assert.ok(fs.get("B"));
+  assert.equal(fs.identity("MovedAgain"), original);
+});
 test("failed folder rename restores old home name", async () => {
   const { fs, s } = setup();
   await fs.mkdir("A");
@@ -472,6 +490,29 @@ test("failed folder rename restores old home name", async () => {
   fs.fail("rename", "B");
   await assert.rejects(s.renameFolder("A", "B"));
   assert.equal(fs.snapshot(), before);
+});
+test("undo uses the folder selected before rename even if the destination is replaced before rename returns", async () => {
+  const { fs, s } = setup();
+  await fs.mkdir("A");
+  const original = fs.identity("A");
+  const rename = fs.rename.bind(fs);
+  fs.rename = async (from, to) => {
+    await rename(from, to);
+    if (from === "A" && to === "B") {
+      await rename("B", "Original");
+      await fs.mkdir("B");
+      await fs.create("B/Unrelated.md", "keep");
+    }
+  };
+  await s.renameFolder("A", "B");
+  const before = fs.snapshot();
+  await assert.rejects(s.undo(), code("changed"));
+  assert.equal(fs.snapshot(), before);
+  await rename("B", "Replacement");
+  await rename("Original", "B");
+  await s.undo();
+  assert.equal(fs.identity("A"), original);
+  assert.equal(await fs.read("Replacement/Unrelated.md"), "keep");
 });
 test("external rename syncs home but stops on destination conflict", async () => {
   const { fs, s } = setup();
@@ -485,6 +526,24 @@ test("external rename syncs home but stops on destination conflict", async () =>
   await assert.rejects(s.followExternalRename("B", "C"), code("conflict"));
   assert.equal(await fs.read("C/B.md"), "body");
   assert.equal(await fs.read("C/C.md"), "child");
+});
+test("a replacement during home rename is protected during folder rename and rollback", async () => {
+  const { fs, s } = setup();
+  await fs.mkdir("A");
+  await fs.create("A/A.md", "original");
+  const rename = fs.rename.bind(fs);
+  fs.rename = async (from, to) => {
+    await rename(from, to);
+    if (from === "A/A.md" && to === "A/B.md") {
+      await rename("A", "Moved");
+      await fs.mkdir("A");
+      await fs.create("A/B.md", "replacement");
+    }
+  };
+  await assert.rejects(s.renameFolder("A", "B"), code("partial"));
+  assert.equal(await fs.read("A/B.md"), "replacement");
+  assert.equal(await fs.read("Moved/B.md"), "original");
+  assert.equal(fs.get("B"), undefined);
 });
 test("delete removes only home and undo restores content without replacing external files", async () => {
   const { fs, s } = setup();
@@ -517,6 +576,8 @@ test("portable names reject reserved characters and Windows devices", () => {
     "A/B",
     "A\\B",
     "..",
+    ".project",
+    ".obsidian",
     "con",
     "LPT1.md",
     "trail.",

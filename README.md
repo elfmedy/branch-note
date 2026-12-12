@@ -22,7 +22,7 @@ Trip plan
 
 Click **Trip plan** to read and edit your original note. Click its arrow to show or hide **Packing list**. The original text stays in the parent; the child is a separate note. Give that child its own children whenever you need another level.
 
-Already have a folder? Use the same menu to add a child. Click the folder to open its home, or choose **Start writing** if it does not have one yet.
+Already have a folder? Use the same menu to add a child. Click the folder to open its home. If it has no home yet, you can edit the folder title in place or choose **Start writing** to create the page.
 
 ## Features
 
